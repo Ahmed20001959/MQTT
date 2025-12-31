@@ -9,6 +9,28 @@
 
 #include "mqtt_client.h"
 
+/*static const char ca_cert_pem[] = "-----BEGIN CERTIFICATE-----\n"
+                                  "MIIDdzCCAl+gAwIBAgIJAK8D+5f0f6KDMA0GCSqGSIb3DQEBCwUAME0xSzBJBgNV\n"
+                                  "BAMMQkVNUFMgQ2VydGlmaWNhdGUgQXV0aG9yaXR5IC0gRzIwHhcNMjAwNTAxMDAw\n"
+                                  "MDAwWhcNMzAwNDI5MDAwMDAwWjBNMUswSQYDVQQDEwJFTVBTIENTZXJ0aWZpY2F0\n"
+                                  "ZSBBdXRob3JpdHkgLSBHMjCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEB\n"
+                                  "AN+FJfn8ME3lm7iu6bkm2KKU7igOfe3PRNkIS1V6p4VTk0bq3X3ENu0O5m8o9cAG\n"
+                                  "k6/7jmn6P7Yk1KXr/1L6y2X2ZTl1fV8qUe4m2XgE1v5p+N0kqvD8f+qCk4iO8r7H\n"
+                                  "h6ZkZBz4v7i5bKZl1nI3mLZ4sXnQIDAQABo1AwTjAdBgNVHQ4EFgQUmL9Bcnp+N\n"
+                                  "5LF8Z4ZkZKzY1tG6sUwHwYDVR0jBBgwFoAUmL9Bcnp+N5LF8Z4ZkZKzY1tG6sUw\n"
+                                  "DAYDVR0TBAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAGv3F4Fv7lPZz3Q2P8h\n"
+                                  "-----END CERTIFICATE-----\n";
+                                  */
+
+/*const char *password = "1959";
+const char *client_id = "mqttx_ed1fcbc3";
+const char *username = "AHMED";
+*/
+
+extern const uint8_t server_cert_pem_start[] asm("_binary_server_cert_pem_start");
+extern const uint8_t server_cert_pem_end[] asm("_binary_server_cert_pem_end");
+
+
 esp_mqtt_client_handle_t client;
 QueueHandle_t mqtt_queue;
 QueueHandle_t mqtt_queue_start;
@@ -101,6 +123,7 @@ static void MQTT_START(void)
         if (xQueueReceive(mqtt_queue_start, &masg, portMAX_DELAY))
         {
             esp_mqtt_client_start(client);
+           // printf("CA Certificate:\n%s\n", ca_cert_pem);
             printf("MQTT_START.\n");
         }
     }
@@ -166,9 +189,24 @@ void app_main(void)
     xTaskCreate(wifi_reconnect_task, "wifi_reconnect_task", 2048, NULL, 7, NULL);
     xTaskCreate(MQTT_START, "MQTT_START", 2048, NULL, 5, NULL);
 
-    const esp_mqtt_client_config_t mqtt_cfg = {
-        .broker.address.uri = "mqtt://test.mosquitto.org:1883",
-    };
+    esp_mqtt_client_config_t mqtt_cfg = {
+    .broker = {
+        .address.uri = "mqtts://xa291d87.ala.eu-central-1.emqxsl.com:8883",
+        .verification = {
+            .certificate = (const char *)server_cert_pem_start,
+        },
+    },
+    .credentials = {
+        .client_id = "mqttx_ed1fcbc3",
+        .username = "AHMED",
+        .authentication = {
+            .password = "1959",
+        },
+    },
+    .session.protocol_ver = MQTT_PROTOCOL_V_5,
+};
+
+
     client = esp_mqtt_client_init(&mqtt_cfg);
     esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, mqtt_event_handler, client);
 
@@ -177,8 +215,3 @@ void app_main(void)
         vTaskDelay(pdMS_TO_TICKS(loop_delay));
     }
 }
-
-/*
-cd "C:\Program Files\mosquitto"
-.\mosquitto.exe -v
-*/
