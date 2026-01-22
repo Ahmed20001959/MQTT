@@ -6,37 +6,21 @@
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_netif.h"
+#include "esp_log.h"
 
 #include "mqtt_client.h"
 
-/*static const char ca_cert_pem[] = "-----BEGIN CERTIFICATE-----\n"
-                                  "MIIDdzCCAl+gAwIBAgIJAK8D+5f0f6KDMA0GCSqGSIb3DQEBCwUAME0xSzBJBgNV\n"
-                                  "BAMMQkVNUFMgQ2VydGlmaWNhdGUgQXV0aG9yaXR5IC0gRzIwHhcNMjAwNTAxMDAw\n"
-                                  "MDAwWhcNMzAwNDI5MDAwMDAwWjBNMUswSQYDVQQDEwJFTVBTIENTZXJ0aWZpY2F0\n"
-                                  "ZSBBdXRob3JpdHkgLSBHMjCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEB\n"
-                                  "AN+FJfn8ME3lm7iu6bkm2KKU7igOfe3PRNkIS1V6p4VTk0bq3X3ENu0O5m8o9cAG\n"
-                                  "k6/7jmn6P7Yk1KXr/1L6y2X2ZTl1fV8qUe4m2XgE1v5p+N0kqvD8f+qCk4iO8r7H\n"
-                                  "h6ZkZBz4v7i5bKZl1nI3mLZ4sXnQIDAQABo1AwTjAdBgNVHQ4EFgQUmL9Bcnp+N\n"
-                                  "5LF8Z4ZkZKzY1tG6sUwHwYDVR0jBBgwFoAUmL9Bcnp+N5LF8Z4ZkZKzY1tG6sUw\n"
-                                  "DAYDVR0TBAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAGv3F4Fv7lPZz3Q2P8h\n"
-                                  "-----END CERTIFICATE-----\n";
-                                  */
-
-/*const char *password = "1959";
-const char *client_id = "mqttx_ed1fcbc3";
-const char *username = "AHMED";
-*/
+static const char *TAG = "MQTT";
 
 extern const uint8_t server_cert_pem_start[] asm("_binary_server_cert_pem_start");
 extern const uint8_t server_cert_pem_end[] asm("_binary_server_cert_pem_end");
-
 
 esp_mqtt_client_handle_t client;
 QueueHandle_t mqtt_queue;
 QueueHandle_t mqtt_queue_start;
 static TaskHandle_t wifi_reconnect_task_handle = NULL;
 #define loop_delay 10
-static void MQTT_Task(void);
+static void MQTT_Task(void *arg);
 uint16_t masg = {0};
 typedef enum
 {
@@ -55,16 +39,31 @@ typedef struct
 // WiFi event handler
 static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
 {
-    uint16_t masg = {0};
-    if (event_base == WIFI_EVENT &&
-        event_id == WIFI_EVENT_STA_CONNECTED)
+    if (event_base == WIFI_EVENT)
     {
-        xQueueSend(mqtt_queue_start, &masg, 0);
-    }
-    if (event_base == WIFI_EVENT &&
-        event_id == WIFI_EVENT_STA_DISCONNECTED)
-    {
-        xTaskNotifyGive(wifi_reconnect_task_handle);
+        switch (event_id)
+        {
+
+        case WIFI_EVENT_WIFI_READY:
+            break;
+        case WIFI_EVENT_SCAN_DONE:
+            break;
+        case WIFI_EVENT_STA_START:
+            break;
+        case WIFI_EVENT_STA_STOP:
+            break;
+        case WIFI_EVENT_STA_CONNECTED:
+            xQueueSend(mqtt_queue_start, &masg, 0);
+            break;
+        case WIFI_EVENT_STA_DISCONNECTED:
+            xTaskNotifyGive(wifi_reconnect_task_handle);
+            break;
+        case WIFI_EVENT_STA_AUTHMODE_CHANGE:
+            break;
+
+        default:
+            break;
+        }
     }
 }
 
@@ -72,31 +71,145 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
 static void mqtt_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
 {
     esp_mqtt_event_handle_t event = event_data;
-    esp_mqtt_client_handle_t client = event->client;
 
-    if (event_id == MQTT_EVENT_CONNECTED)
     {
-        mqtt_msg_t msg = {
-            .type = MQTT_CONNECTED,
-        };
+        switch (event_id)
+        {
 
-        xQueueSend(mqtt_queue, &msg, 0);
-    }
-    if (event_id == MQTT_EVENT_DATA)
-    {
-        mqtt_msg_t msg = {0};
-        msg.type = MQTT_DATA;
+        case MQTT_EVENT_BEFORE_CONNECT:
+            break;
+        case MQTT_EVENT_CONNECTED:
+            mqtt_msg_t msg = {
+                .type = MQTT_CONNECTED,
+            };
 
-        int tlen = event->topic_len < sizeof(msg.topic) - 1 ? event->topic_len : sizeof(msg.topic) - 1;
-        memcpy(msg.topic, event->topic, tlen);
-        msg.topic[tlen] = '\0';
+            xQueueSend(mqtt_queue, &msg, 0);
+            break;
 
-        int plen = event->data_len < sizeof(msg.payload) - 1 ? event->data_len : sizeof(msg.payload) - 1;
-        memcpy(msg.payload, event->data, plen);
-        msg.payload[plen] = '\0';
-        msg.payload_len = plen;
+        case MQTT_EVENT_DISCONNECTED:
+            break;
 
-        xQueueSend(mqtt_queue, &msg, 0);
+        case MQTT_EVENT_SUBSCRIBED:
+            break;
+
+        case MQTT_EVENT_PUBLISHED:
+            break;
+
+        case MQTT_EVENT_DATA:
+        {
+            mqtt_msg_t msg = {0};
+            msg.type = MQTT_DATA;
+
+            int tlen = event->topic_len < sizeof(msg.topic) - 1 ? event->topic_len : sizeof(msg.topic) - 1;
+            memcpy(msg.topic, event->topic, tlen);
+            msg.topic[tlen] = '\0';
+
+            int plen = event->data_len < sizeof(msg.payload) - 1 ? event->data_len : sizeof(msg.payload) - 1;
+            memcpy(msg.payload, event->data, plen);
+            msg.payload[plen] = '\0';
+            msg.payload_len = plen;
+
+            xQueueSend(mqtt_queue, &msg, 0);
+        }
+        break;
+
+        case MQTT_EVENT_ERROR:
+        {
+            esp_mqtt_error_codes_t *err = event->error_handle;
+            if (!err)
+            {
+                ESP_LOGE(TAG, "MQTT error but no error_handle");
+                break;
+            }
+
+            /* TCP / TLS / SSL errors */
+            if (err->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT)
+            {
+
+                ESP_LOGE(TAG, "TCP/TLS transport error");
+
+                if (err->esp_tls_last_esp_err != ESP_OK)
+                {
+                    ESP_LOGE(TAG, "TLS esp_err: 0x%x",
+                             err->esp_tls_last_esp_err);
+                }
+
+                if (err->esp_tls_stack_err != 0)
+                {
+                    ESP_LOGE(TAG, "TLS stack err: 0x%x",
+                             err->esp_tls_stack_err);
+                }
+                if (err->esp_tls_cert_verify_flags != 0)
+                {
+                    ESP_LOGE(TAG, "TLS cert err: 0x%x",
+                             err->esp_tls_cert_verify_flags);
+                }
+
+                if (err->esp_transport_sock_errno != 0)
+                {
+                    ESP_LOGE(TAG, "Socket errno: %d",
+                             err->esp_transport_sock_errno);
+                }
+            }
+
+            /* Broker refused connection */
+            else if (err->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED)
+            {
+
+                ESP_LOGE(TAG, "Connection refused by broker");
+
+                switch (err->connect_return_code)
+                {
+
+                case MQTT_CONNECTION_REFUSE_PROTOCOL:
+                    ESP_LOGE(TAG, "Wrong MQTT protocol version");
+                    break;
+
+                case MQTT_CONNECTION_REFUSE_ID_REJECTED:
+                    ESP_LOGE(TAG, "Client ID rejected");
+                    break;
+
+                case MQTT_CONNECTION_REFUSE_SERVER_UNAVAILABLE:
+                    ESP_LOGE(TAG, "Server unavailable");
+                    break;
+
+                case MQTT_CONNECTION_REFUSE_BAD_USERNAME:
+                    ESP_LOGE(TAG, "Bad username");
+                    break;
+
+                case MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED:
+                    ESP_LOGE(TAG, "Not authorized (user/pass)");
+                    break;
+
+                default:
+                    ESP_LOGE(TAG, "Unknown connect return code: %d",
+                             err->connect_return_code);
+                    break;
+                }
+            }
+
+            /* Subscribe failed */
+            else if (err->error_type == MQTT_ERROR_TYPE_SUBSCRIBE_FAILED)
+            {
+                ESP_LOGI(TAG, "Subscription acknowledged, msg_id=%d", event->msg_id);
+
+                break;
+            }
+
+            else
+            {
+                ESP_LOGE(TAG, "Unknown MQTT error type: %d",
+                         err->error_type);
+            }
+            break;
+        }
+
+        case MQTT_EVENT_DELETED:
+            break;
+
+        default:
+            break;
+        }
     }
 }
 
@@ -114,7 +227,7 @@ static void wifi_reconnect_task(void *arg)
     }
 }
 
-static void MQTT_START(void)
+static void MQTT_START(void *arg)
 {
 
     uint16_t masg = {0};
@@ -122,14 +235,14 @@ static void MQTT_START(void)
     {
         if (xQueueReceive(mqtt_queue_start, &masg, portMAX_DELAY))
         {
+            vTaskDelay(pdMS_TO_TICKS(3000));
             esp_mqtt_client_start(client);
-           // printf("CA Certificate:\n%s\n", ca_cert_pem);
             printf("MQTT_START.\n");
         }
     }
 }
 
-static void MQTT_Task(void)
+static void MQTT_Task(void *arg)
 {
     mqtt_msg_t msg;
     while (1)
@@ -186,29 +299,29 @@ void app_main(void)
     mqtt_queue = xQueueCreate(10, sizeof(mqtt_msg_t));
     mqtt_queue_start = xQueueCreate(10, sizeof(masg));
     xTaskCreate(MQTT_Task, "MQTT_Task", 4096, NULL, 6, &wifi_reconnect_task_handle);
-    xTaskCreate(wifi_reconnect_task, "wifi_reconnect_task", 2048, NULL, 7, NULL);
-    xTaskCreate(MQTT_START, "MQTT_START", 2048, NULL, 5, NULL);
+    xTaskCreate(wifi_reconnect_task, "wifi_reconnect_task", 2048, NULL, 5, NULL);
+    xTaskCreate(MQTT_START, "MQTT_START", 2048, NULL, 7, NULL);
+    esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, wifi_event_handler, NULL);
 
     esp_mqtt_client_config_t mqtt_cfg = {
-    .broker = {
-        .address.uri = "mqtts://xa291d87.ala.eu-central-1.emqxsl.com:8883",
-        .verification = {
-            .certificate = (const char *)server_cert_pem_start,
+        .broker = {
+            .address.uri = "mqtts://u1371c01.ala.us-east-1.emqxsl.com:8883",
+            .verification = {
+                .certificate = (const char *)server_cert_pem_start,
+            },
         },
-    },
-    .credentials = {
-        .client_id = "mqttx_ed1fcbc3",
-        .username = "AHMED",
-        .authentication = {
-            .password = "1959",
+        .credentials = {
+            .client_id = "mqttx_f691debe",
+            .username = "AHMED",
+            .authentication = {
+                .password = "1959",
+            },
         },
-    },
-    .session.protocol_ver = MQTT_PROTOCOL_V_5,
-};
-
+        .session.protocol_ver = MQTT_PROTOCOL_V_5,
+    };
 
     client = esp_mqtt_client_init(&mqtt_cfg);
-    esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, mqtt_event_handler, client);
+    esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
 
     while (1)
     {
